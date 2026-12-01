@@ -348,6 +348,8 @@
       // Put it straight on the map; it can be moved and resized from there.
       await save(data.id, defaultBox());
       await refreshLevel();
+      // Thumbnails (and HEIC conversion) are made in the background; look again shortly.
+      setTimeout(() => refreshLevel(), 3000);
       placing.value = null;
       selectedId.value = data.id;
     } else {
@@ -454,39 +456,6 @@
 
     <div v-if="atId" class="grid gap-4 xl:grid-cols-[1fr_18rem]">
       <div class="flex min-w-0 flex-col gap-2">
-        <!-- Drawing toolbar: sits above the canvas so it never covers the drawing -->
-        <div
-          v-if="editing"
-          class="flex min-h-12 flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border bg-card px-2 py-1.5 shadow-sm"
-        >
-          <div class="inline-flex shrink-0 gap-0.5 rounded-md bg-muted p-0.5" role="group">
-            <Button
-              size="sm"
-              class="h-8"
-              :variant="tool === 'rect' ? 'default' : 'ghost'"
-              :aria-pressed="tool === 'rect'"
-              @click="tool = 'rect'"
-            >
-              <MdiSquareOutline class="mr-1" /> {{ $t("map.tool_rect") }}
-            </Button>
-            <Button
-              size="sm"
-              class="h-8"
-              :variant="tool === 'poly' ? 'default' : 'ghost'"
-              :aria-pressed="tool === 'poly'"
-              @click="tool = 'poly'"
-            >
-              <MdiVectorPolygon class="mr-1" /> {{ $t("map.tool_poly") }}
-            </Button>
-          </div>
-          <span class="min-w-0 flex-1 text-sm" :class="placing ? 'font-medium text-primary' : 'text-muted-foreground'">
-            {{
-              placing
-                ? $t(tool === "poly" ? "map.drawing_poly" : "map.drawing", { name: placing.name })
-                : $t("map.unplaced_hint")
-            }}
-          </span>
-        </div>
         <FloorMap
           :regions="regions"
           :editing="editing"
@@ -501,7 +470,43 @@
           @open="id => go({ at: id })"
           @select="id => (selectedId = id)"
           @change="onChange"
-        />
+        >
+          <template #toolbar>
+            <template v-if="editing">
+              <div class="inline-flex shrink-0 gap-0.5 rounded-md bg-muted p-0.5" role="group">
+                <Button
+                  size="sm"
+                  class="h-8"
+                  :variant="tool === 'rect' ? 'default' : 'ghost'"
+                  :aria-pressed="tool === 'rect'"
+                  @click="tool = 'rect'"
+                >
+                  <MdiSquareOutline class="mr-1" /> {{ $t("map.tool_rect") }}
+                </Button>
+                <Button
+                  size="sm"
+                  class="h-8"
+                  :variant="tool === 'poly' ? 'default' : 'ghost'"
+                  :aria-pressed="tool === 'poly'"
+                  @click="tool = 'poly'"
+                >
+                  <MdiVectorPolygon class="mr-1" /> {{ $t("map.tool_poly") }}
+                </Button>
+              </div>
+              <span
+                class="min-w-0 flex-1 text-sm"
+                :class="placing ? 'font-medium text-primary' : 'text-muted-foreground'"
+              >
+                {{
+                  placing
+                    ? $t(tool === "poly" ? "map.drawing_poly" : "map.drawing", { name: placing.name })
+                    : $t("map.unplaced_hint")
+                }}
+              </span>
+            </template>
+            <span v-else class="text-sm text-muted-foreground">{{ $t("map.zoom_hint") }}</span>
+          </template>
+        </FloorMap>
         <p v-if="!regions.length && !editing" class="text-center text-sm text-muted-foreground">
           {{ level?.children.length ? $t("map.empty") : $t(insideRoom ? "map.no_furniture" : "map.no_children") }}
         </p>

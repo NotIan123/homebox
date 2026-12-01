@@ -1511,6 +1511,7 @@
         "no_furniture": "No furniture here yet. Tap \"Edit map\" → \"New furniture\" to start drawing.",
         "add_photo": "Add from photo",
         "photo_name_placeholder": "Name it, e.g. Storage box",
-        "photo_failed": "The photo could not be uploaded"
+        "photo_failed": "The photo could not be uploaded",
+        "zoom_hint": "Ctrl/⌘ + scroll or pinch to zoom · drag to move around"
     }
 }

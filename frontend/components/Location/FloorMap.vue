@@ -1,6 +1,10 @@
 <script setup lang="ts">
   import type { FloormapShape } from "~~/lib/api/types/data-contracts";
   import { roomColor } from "~~/lib/floormap";
+  import { Button } from "@/components/ui/button";
+  import MdiMagnifyPlusOutline from "~icons/mdi/magnify-plus-outline";
+  import MdiMagnifyMinusOutline from "~icons/mdi/magnify-minus-outline";
+  import MdiFitToScreenOutline from "~icons/mdi/fit-to-screen-outline";
 
   export type MapRegion = {
     id: string;
@@ -173,16 +177,102 @@
     return best;
   }
 
+  // ---- Zoom and pan ------------------------------------------------------------
+  // The whole canvas (with a wall-width margin) is FULL_W × FULL_H user units; the
+  // viewBox shows 1/zoom of it, starting at `view`.
+  const MAX_ZOOM = 8;
+  const FULL_W = computed(() => W.value + WALL * 2);
+  const FULL_H = computed(() => H.value + WALL * 2);
+  const zoom = ref(1);
+  const view = ref({ x: -WALL, y: -WALL });
+  const viewW = computed(() => FULL_W.value / zoom.value);
+  const viewH = computed(() => FULL_H.value / zoom.value);
+  const viewBox = computed(() => `${view.value.x} ${view.value.y} ${viewW.value} ${viewH.value}`);
+
+  function clampView(x: number, y: number) {
+    return {
+      x: clamp(x, -WALL, -WALL + FULL_W.value - viewW.value),
+      y: clamp(y, -WALL, -WALL + FULL_H.value - viewH.value),
+    };
+  }
+
+  /** Screen point → canvas user units. */
+  function toUser(clientX: number, clientY: number) {
+    const rect = svg.value!.getBoundingClientRect();
+    return {
+      x: view.value.x + ((clientX - rect.left) / rect.width) * viewW.value,
+      y: view.value.y + ((clientY - rect.top) / rect.height) * viewH.value,
+    };
+  }
+
+  /** Zoom to `next`, keeping the canvas point (ux, uy) under the same spot on screen. */
+  function zoomAt(next: number, ux: number, uy: number) {
+    next = clamp(next, 1, MAX_ZOOM);
+    if (next === zoom.value) return;
+    const fx = (ux - view.value.x) / viewW.value;
+    const fy = (uy - view.value.y) / viewH.value;
+    zoom.value = next;
+    view.value = clampView(ux - fx * viewW.value, uy - fy * viewH.value);
+  }
+
+  function zoomBy(factor: number) {
+    zoomAt(zoom.value * factor, view.value.x + viewW.value / 2, view.value.y + viewH.value / 2);
+  }
+
+  function resetZoom() {
+    zoom.value = 1;
+    view.value = { x: -WALL, y: -WALL };
+  }
+  watch(() => [props.cols, props.rows], resetZoom);
+
+  // Ctrl/⌘ + wheel (and trackpad pinch, which arrives as ctrl + wheel) zooms; a plain
+  // wheel pans once zoomed in, and scrolls the page as usual at 100%.
+  function onWheel(ev: WheelEvent) {
+    if (ev.ctrlKey || ev.metaKey) {
+      ev.preventDefault();
+      const u = toUser(ev.clientX, ev.clientY);
+      zoomAt(zoom.value * Math.exp(-clamp(ev.deltaY, -50, 50) * 0.01), u.x, u.y);
+      return;
+    }
+    if (zoom.value > 1) {
+      ev.preventDefault();
+      const k = viewW.value / svg.value!.getBoundingClientRect().width;
+      view.value = clampView(view.value.x + ev.deltaX * k, view.value.y + ev.deltaY * k);
+    }
+  }
+
+  // Two-finger pinch on touch screens.
+  const touches = new Map<number, { x: number; y: number }>();
+  const pinch = ref<{ dist: number; zoom: number } | null>(null);
+  const touchDist = () => {
+    const [a, b] = [...touches.values()];
+    return a && b ? Math.hypot(a.x - b.x, a.y - b.y) : 0;
+  };
+
+  function onPointerDownCapture(ev: PointerEvent) {
+    if (ev.pointerType !== "touch") return;
+    touches.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
+    if (touches.size === 2) {
+      // A second finger turns whatever started into a pinch.
+      ev.stopPropagation();
+      drag.value = null;
+      pinch.value = { dist: touchDist(), zoom: zoom.value };
+    }
+  }
+
+  function onPointerEnd(ev: PointerEvent) {
+    touches.delete(ev.pointerId);
+    if (touches.size < 2) pinch.value = null;
+  }
+
+  /** Handles and outlines are drawn this many user units per screen-ish unit, so they keep their size when zoomed. */
+  const ui = computed(() => 1 / zoom.value);
+
   // ---- Pointer ---------------------------------------------------------------
   /** Pointer position in (fractional) cells. */
   function pointerPos(ev: PointerEvent | MouseEvent) {
-    const rect = svg.value!.getBoundingClientRect();
-    // The viewBox has a wall-width margin on every side.
-    const scale = rect.width / (W.value + WALL * 2);
-    return {
-      c: ((ev.clientX - rect.left) / scale - WALL) / CELL,
-      r: ((ev.clientY - rect.top) / scale - WALL) / CELL,
-    };
+    const u = toUser(ev.clientX, ev.clientY);
+    return { c: u.x / CELL, r: u.y / CELL };
   }
 
   /** Nearest grid line crossing under the pointer. */
@@ -196,6 +286,17 @@
   }
 
   type Drag =
+    | {
+        kind: "pan";
+        id: null;
+        start: { x: number; y: number };
+        startView: { x: number; y: number };
+        moved: boolean;
+        /** A click (no drag) on a room in view mode opens it. */
+        openId: string | null;
+        /** A click (no drag) on empty canvas in edit mode clears the selection. */
+        deselect: boolean;
+      }
     | { kind: "draw"; id: string; anchor: Pt; geo: Geo }
     | { kind: "move"; id: string; grab: Pt; start: Geo; geo: Geo }
     | { kind: "resize"; id: string; anchor: Pt; geo: Geo }
@@ -221,10 +322,24 @@
     hover.value = null;
   }
 
+  function startPan(ev: PointerEvent, openId: string | null, deselect: boolean) {
+    svg.value!.setPointerCapture(ev.pointerId);
+    drag.value = {
+      kind: "pan",
+      id: null,
+      start: { x: ev.clientX, y: ev.clientY },
+      startView: { ...view.value },
+      moved: false,
+      openId,
+      deselect,
+    };
+  }
+
   function onCanvasDown(ev: PointerEvent) {
-    if (!props.editing) return;
-    if (!props.placing) {
-      emit("select", null);
+    if (ev.button !== 0 && ev.pointerType === "mouse") return;
+    if (!props.editing || !props.placing) {
+      // Dragging empty canvas moves the view; a plain click clears the selection.
+      startPan(ev, null, props.editing);
       return;
     }
     const p = pointerCell(ev);
@@ -242,11 +357,12 @@
   }
 
   function onRegionDown(ev: PointerEvent, r: MapRegion) {
+    ev.stopPropagation();
     if (!props.editing) {
-      emit("open", r.id);
+      // Open on click, but let a drag that starts on a room pan the view.
+      startPan(ev, r.id, false);
       return;
     }
-    ev.stopPropagation();
     // While placing a new room, a press anywhere starts drawing it, so rooms can share walls.
     if (props.placing) {
       onCanvasDown(ev);
@@ -311,9 +427,26 @@
   }
 
   function onMove(ev: PointerEvent) {
+    if (ev.pointerType === "touch" && touches.has(ev.pointerId)) {
+      touches.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
+      if (pinch.value && touches.size === 2) {
+        const [a, b] = [...touches.values()];
+        const mid = toUser((a!.x + b!.x) / 2, (a!.y + b!.y) / 2);
+        zoomAt((pinch.value.zoom * touchDist()) / pinch.value.dist, mid.x, mid.y);
+        return;
+      }
+    }
     if (props.editing && props.placing && props.tool === "poly") hover.value = pointerCell(ev);
     const d = drag.value;
     if (!d) return;
+    if (d.kind === "pan") {
+      const dx = ev.clientX - d.start.x;
+      const dy = ev.clientY - d.start.y;
+      if (Math.abs(dx) + Math.abs(dy) > 4) d.moved = true;
+      const k = viewW.value / svg.value!.getBoundingClientRect().width;
+      view.value = clampView(d.startView.x - dx * k, d.startView.y - dy * k);
+      return;
+    }
     if (d.kind === "move") {
       const p = pointerPos(ev);
       const b = bbox(corners(d.start));
@@ -340,10 +473,16 @@
     }
   }
 
-  function onUp() {
+  function onUp(ev: PointerEvent) {
+    onPointerEnd(ev);
     const d = drag.value;
     drag.value = null;
     if (!d) return;
+    if (d.kind === "pan") {
+      if (!d.moved && d.openId) emit("open", d.openId);
+      if (!d.moved && d.deselect) emit("select", null);
+      return;
+    }
     const pts = corners(d.geo);
     const b = bbox(pts);
     if (b.c1 - b.c0 < 1 || b.r1 - b.r0 < 1 || areaCells(pts) <= 0) return; // a click, or a flat shape
@@ -374,7 +513,8 @@
   // ---- Rendering helpers -----------------------------------------------------
   const rooms = computed(() =>
     props.regions.map(r => {
-      const geo = drag.value && drag.value.id === r.id && drag.value.kind !== "draw" ? drag.value.geo : toGeo(r.shape);
+      const d = drag.value;
+      const geo = d && d.kind !== "pan" && d.kind !== "draw" && d.id === r.id ? d.geo : toGeo(r.shape);
       const pts = corners(geo);
       return { ...r, geo, pts, label: labelPoint(geo), area: areaCells(pts) };
     })
@@ -406,6 +546,12 @@
     return `M 0 0 H ${W.value} V ${H.value} H 0 Z ${ring} Z`;
   });
 
+  // Photos the browser cannot show (e.g. an HEIC original whose thumbnail is not ready yet).
+  const brokenImages = ref(new Set<string>());
+  function onImageError(url: string) {
+    brokenImages.value = new Set([...brokenImages.value, url]);
+  }
+
   const draftLast = computed(() => draft.value[draft.value.length - 1] ?? null);
   const closing = computed(
     () => draft.value.length >= 3 && hover.value !== null && samePt(hover.value, draft.value[0]!)
@@ -413,227 +559,266 @@
 </script>
 
 <template>
-  <!-- Never taller than ~65% of the screen: tall or square levels (a cabinet) shrink in width instead. -->
-  <div
-    class="relative mx-auto w-full self-start overflow-hidden rounded-lg border bg-white dark:bg-zinc-900"
-    :style="{ maxWidth: `calc(65vh * ${(W + WALL * 2) / (H + WALL * 2)})` }"
-  >
-    <svg
-      ref="svg"
-      :viewBox="`${-WALL} ${-WALL} ${W + WALL * 2} ${H + WALL * 2}`"
-      class="block w-full touch-none select-none"
-      :class="{ 'cursor-crosshair': editing && placing }"
-      @pointerdown="onCanvasDown"
-      @pointermove="onMove"
-      @pointerup="onUp"
-      @pointercancel="onUp"
-      @pointerleave="hover = null"
-      @dblclick="onDblClick"
+  <div class="flex w-full min-w-0 flex-col gap-2 self-start">
+    <!-- Toolbar above the canvas: the page's own tools on the left, zoom on the right -->
+    <div class="flex min-h-12 flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border bg-card px-2 py-1.5 shadow-sm">
+      <div class="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-2">
+        <slot name="toolbar" />
+      </div>
+      <div class="ml-auto inline-flex shrink-0 items-center gap-0.5 rounded-md bg-muted p-0.5" role="group">
+        <Button size="icon" variant="ghost" class="size-8" :disabled="zoom <= 1" title="−" @click="zoomBy(1 / 1.5)">
+          <MdiMagnifyMinusOutline />
+        </Button>
+        <span class="w-12 text-center text-xs tabular-nums text-muted-foreground">{{ Math.round(zoom * 100) }}%</span>
+        <Button size="icon" variant="ghost" class="size-8" :disabled="zoom >= MAX_ZOOM" title="+" @click="zoomBy(1.5)">
+          <MdiMagnifyPlusOutline />
+        </Button>
+        <Button size="icon" variant="ghost" class="size-8" :disabled="zoom === 1" title="100%" @click="resetZoom">
+          <MdiFitToScreenOutline />
+        </Button>
+      </div>
+    </div>
+
+    <!-- Never taller than ~65% of the screen: tall or square levels (a cabinet) shrink in width instead. -->
+    <div
+      class="relative mx-auto w-full overflow-hidden rounded-lg border bg-white dark:bg-zinc-900"
+      :style="{ maxWidth: `calc(65vh * ${FULL_W / FULL_H})` }"
     >
-      <defs>
-        <pattern id="floormap-minor" :width="CELL" :height="CELL" patternUnits="userSpaceOnUse">
-          <path :d="`M ${CELL} 0 L 0 0 0 ${CELL}`" fill="none" stroke="#94a3b8" stroke-opacity="0.3" stroke-width="1" />
-        </pattern>
-        <pattern id="floormap-major" :width="CELL * 5" :height="CELL * 5" patternUnits="userSpaceOnUse">
-          <rect :width="CELL * 5" :height="CELL * 5" fill="url(#floormap-minor)" />
-          <path
-            :d="`M ${CELL * 5} 0 L 0 0 0 ${CELL * 5}`"
-            fill="none"
-            stroke="#64748b"
-            stroke-opacity="0.45"
-            stroke-width="1.5"
-          />
-        </pattern>
-      </defs>
-      <rect :width="W" :height="H" fill="url(#floormap-major)" />
-      <rect :width="W" :height="H" fill="none" stroke="#64748b" stroke-opacity="0.5" stroke-width="1.5" />
+      <svg
+        ref="svg"
+        :viewBox="viewBox"
+        :style="{ aspectRatio: `${FULL_W} / ${FULL_H}` }"
+        class="block w-full touch-none select-none"
+        :class="
+          editing && placing
+            ? 'cursor-crosshair'
+            : drag?.kind === 'pan' && drag.moved
+              ? 'cursor-grabbing'
+              : zoom > 1
+                ? 'cursor-grab'
+                : ''
+        "
+        @pointerdown.capture="onPointerDownCapture"
+        @pointerdown="onCanvasDown"
+        @pointermove="onMove"
+        @pointerup="onUp"
+        @pointercancel="onUp"
+        @pointerleave="hover = null"
+        @dblclick="onDblClick"
+        @wheel="onWheel"
+      >
+        <defs>
+          <pattern id="floormap-minor" :width="CELL" :height="CELL" patternUnits="userSpaceOnUse">
+            <path
+              :d="`M ${CELL} 0 L 0 0 0 ${CELL}`"
+              fill="none"
+              stroke="#94a3b8"
+              stroke-opacity="0.3"
+              stroke-width="1"
+            />
+          </pattern>
+          <pattern id="floormap-major" :width="CELL * 5" :height="CELL * 5" patternUnits="userSpaceOnUse">
+            <rect :width="CELL * 5" :height="CELL * 5" fill="url(#floormap-minor)" />
+            <path
+              :d="`M ${CELL * 5} 0 L 0 0 0 ${CELL * 5}`"
+              fill="none"
+              stroke="#64748b"
+              stroke-opacity="0.45"
+              stroke-width="1.5"
+            />
+          </pattern>
+        </defs>
+        <rect :width="W" :height="H" fill="url(#floormap-major)" />
+        <rect :width="W" :height="H" fill="none" stroke="#64748b" stroke-opacity="0.5" stroke-width="1.5" />
 
-      <!-- The room we are inside: faded floor and walls, outside area shaded -->
-      <g v-if="backdrop" class="pointer-events-none">
-        <path :d="outsidePath" fill="#94a3b8" fill-opacity="0.35" fill-rule="evenodd" />
-        <polygon
-          :points="backdropPoints"
-          :fill="backdrop.color || '#e2e8f0'"
-          fill-opacity="0.35"
-          stroke="#334155"
-          stroke-opacity="0.35"
-          :stroke-width="WALL * 2"
-          stroke-linejoin="miter"
-        />
-      </g>
-
-      <g v-for="r in rooms" :key="r.id">
-        <polygon
-          :points="toPoints(r.pts)"
-          :fill="colorFor(r)"
-          :fill-opacity="highlightId && highlightId !== r.id ? 0.35 : 0.9"
-          :stroke="highlightId === r.id ? '#ef4444' : selectedId === r.id ? '#2563eb' : '#334155'"
-          :stroke-width="highlightId === r.id || selectedId === r.id ? WALL + 2 : WALL"
-          stroke-linejoin="miter"
-          :class="[editing ? 'cursor-move' : 'cursor-pointer', highlightId === r.id ? 'animate-pulse' : '']"
-          @pointerdown="onRegionDown($event, r)"
-        >
-          <title>{{ r.name }}</title>
-        </polygon>
-        <template v-if="r.imageUrl">
-          <clipPath :id="`floormap-clip-${r.id}`">
-            <polygon :points="toPoints(r.pts)" />
-          </clipPath>
-          <image
-            :href="r.imageUrl"
-            :x="bbox(r.pts).c0 * CELL"
-            :y="bbox(r.pts).r0 * CELL"
-            :width="(bbox(r.pts).c1 - bbox(r.pts).c0) * CELL"
-            :height="(bbox(r.pts).r1 - bbox(r.pts).r0) * CELL"
-            preserveAspectRatio="xMidYMid slice"
-            :clip-path="`url(#floormap-clip-${r.id})`"
-            :opacity="highlightId && highlightId !== r.id ? 0.35 : 0.9"
-            class="pointer-events-none"
+        <!-- The room we are inside: faded floor and walls, outside area shaded -->
+        <g v-if="backdrop" class="pointer-events-none">
+          <path :d="outsidePath" fill="#94a3b8" fill-opacity="0.35" fill-rule="evenodd" />
+          <polygon
+            :points="backdropPoints"
+            :fill="backdrop.color || '#e2e8f0'"
+            fill-opacity="0.35"
+            stroke="#334155"
+            stroke-opacity="0.35"
+            :stroke-width="WALL * 2"
+            stroke-linejoin="miter"
           />
-          <!-- Walls again on top of the photo -->
+        </g>
+
+        <g v-for="r in rooms" :key="r.id">
           <polygon
             :points="toPoints(r.pts)"
-            fill="none"
+            :fill="colorFor(r)"
+            :fill-opacity="highlightId && highlightId !== r.id ? 0.35 : 0.9"
             :stroke="highlightId === r.id ? '#ef4444' : selectedId === r.id ? '#2563eb' : '#334155'"
             :stroke-width="highlightId === r.id || selectedId === r.id ? WALL + 2 : WALL"
-            class="pointer-events-none"
-          />
-        </template>
-        <text
-          :x="r.label.c * CELL"
-          :y="r.label.r * CELL - labelSize(r.label.room) * 0.35"
-          text-anchor="middle"
-          dominant-baseline="middle"
-          :font-size="labelSize(r.label.room)"
-          font-weight="600"
-          fill="#0f172a"
-          :stroke="r.imageUrl ? '#ffffff' : 'none'"
-          :stroke-width="labelSize(r.label.room) * 0.25"
-          paint-order="stroke"
-          class="pointer-events-none"
-        >
-          {{ r.name }}
-        </text>
-        <text
-          :x="r.label.c * CELL"
-          :y="r.label.r * CELL + labelSize(r.label.room) * 0.7"
-          text-anchor="middle"
-          dominant-baseline="middle"
-          :font-size="labelSize(r.label.room) * 0.6"
-          fill="#475569"
-          :stroke="r.imageUrl ? '#ffffff' : 'none'"
-          :stroke-width="labelSize(r.label.room) * 0.15"
-          paint-order="stroke"
-          class="pointer-events-none"
-        >
-          {{ drag && drag.id === r.id && r.geo.kind === "rect" ? sizeLabel(r.pts) : areaLabel(r.area)
-          }}{{ r.itemCount && !(drag && drag.id === r.id) ? ` · ${r.itemCount}` : "" }}
-        </text>
-
-        <!-- Handles: corners (resize / move a corner) and, for polygons, edge midpoints (add a corner) -->
-        <template v-if="editing && !placing && selectedId === r.id">
-          <template v-if="r.geo.kind === 'poly'">
-            <circle
-              v-for="(p, i) in r.pts"
-              :key="`m${i}`"
-              :cx="((p.c + r.pts[(i + 1) % r.pts.length]!.c) / 2) * CELL"
-              :cy="((p.r + r.pts[(i + 1) % r.pts.length]!.r) / 2) * CELL"
-              r="7"
-              fill="#2563eb"
-              fill-opacity="0.35"
-              stroke="#2563eb"
-              stroke-width="2"
-              class="cursor-copy"
-              @pointerdown="onMidDown($event, r, i)"
+            stroke-linejoin="miter"
+            :class="[editing ? 'cursor-move' : 'cursor-pointer', highlightId === r.id ? 'animate-pulse' : '']"
+            @pointerdown="onRegionDown($event, r)"
+          >
+            <title>{{ r.name }}</title>
+          </polygon>
+          <template v-if="r.imageUrl && !brokenImages.has(r.imageUrl)">
+            <clipPath :id="`floormap-clip-${r.id}`">
+              <polygon :points="toPoints(r.pts)" />
+            </clipPath>
+            <image
+              :href="r.imageUrl"
+              :x="bbox(r.pts).c0 * CELL"
+              :y="bbox(r.pts).r0 * CELL"
+              :width="(bbox(r.pts).c1 - bbox(r.pts).c0) * CELL"
+              :height="(bbox(r.pts).r1 - bbox(r.pts).r0) * CELL"
+              preserveAspectRatio="xMidYMid slice"
+              :clip-path="`url(#floormap-clip-${r.id})`"
+              :opacity="highlightId && highlightId !== r.id ? 0.35 : 0.9"
+              class="pointer-events-none"
+              @error="onImageError(r.imageUrl)"
+            />
+            <!-- Walls again on top of the photo -->
+            <polygon
+              :points="toPoints(r.pts)"
+              fill="none"
+              :stroke="highlightId === r.id ? '#ef4444' : selectedId === r.id ? '#2563eb' : '#334155'"
+              :stroke-width="highlightId === r.id || selectedId === r.id ? WALL + 2 : WALL"
+              class="pointer-events-none"
             />
           </template>
-          <rect
-            v-for="(p, i) in r.pts"
-            :key="`c${i}`"
-            :x="p.c * CELL - 9"
-            :y="p.r * CELL - 9"
-            width="18"
-            height="18"
-            rx="3"
-            fill="#ffffff"
+          <text
+            :x="r.label.c * CELL"
+            :y="r.label.r * CELL - labelSize(r.label.room) * 0.35"
+            text-anchor="middle"
+            dominant-baseline="middle"
+            :font-size="labelSize(r.label.room)"
+            font-weight="600"
+            fill="#0f172a"
+            :stroke="r.imageUrl ? '#ffffff' : 'none'"
+            :stroke-width="labelSize(r.label.room) * 0.25"
+            paint-order="stroke"
+            class="pointer-events-none"
+          >
+            {{ r.name }}
+          </text>
+          <text
+            :x="r.label.c * CELL"
+            :y="r.label.r * CELL + labelSize(r.label.room) * 0.7"
+            text-anchor="middle"
+            dominant-baseline="middle"
+            :font-size="labelSize(r.label.room) * 0.6"
+            fill="#475569"
+            :stroke="r.imageUrl ? '#ffffff' : 'none'"
+            :stroke-width="labelSize(r.label.room) * 0.15"
+            paint-order="stroke"
+            class="pointer-events-none"
+          >
+            {{ drag && drag.id === r.id && r.geo.kind === "rect" ? sizeLabel(r.pts) : areaLabel(r.area)
+            }}{{ r.itemCount && !(drag && drag.id === r.id) ? ` · ${r.itemCount}` : "" }}
+          </text>
+
+          <!-- Handles: corners (resize / move a corner) and, for polygons, edge midpoints (add a corner) -->
+          <template v-if="editing && !placing && selectedId === r.id">
+            <template v-if="r.geo.kind === 'poly'">
+              <circle
+                v-for="(p, i) in r.pts"
+                :key="`m${i}`"
+                :cx="((p.c + r.pts[(i + 1) % r.pts.length]!.c) / 2) * CELL"
+                :cy="((p.r + r.pts[(i + 1) % r.pts.length]!.r) / 2) * CELL"
+                :r="7 * ui"
+                fill="#2563eb"
+                fill-opacity="0.35"
+                stroke="#2563eb"
+                :stroke-width="2 * ui"
+                class="cursor-copy"
+                @pointerdown="onMidDown($event, r, i)"
+              />
+            </template>
+            <rect
+              v-for="(p, i) in r.pts"
+              :key="`c${i}`"
+              :x="p.c * CELL - 9 * ui"
+              :y="p.r * CELL - 9 * ui"
+              :width="18 * ui"
+              :height="18 * ui"
+              :rx="3 * ui"
+              fill="#ffffff"
+              stroke="#2563eb"
+              :stroke-width="3 * ui"
+              :class="r.geo.kind === 'poly' ? 'cursor-grab' : i % 2 === 0 ? 'cursor-nwse-resize' : 'cursor-nesw-resize'"
+              @pointerdown="onCornerDown($event, r, i)"
+            />
+          </template>
+        </g>
+
+        <!-- Rectangle being dragged out -->
+        <g v-if="drawingRect && placing">
+          <polygon
+            :points="toPoints(drawingRect)"
+            fill="#2563eb"
+            fill-opacity="0.12"
+            stroke="#2563eb"
+            :stroke-width="WALL"
+            stroke-dasharray="14 8"
+          />
+          <text
+            v-if="areaCells(drawingRect) > 0"
+            :x="((drawingRect[0]!.c + drawingRect[2]!.c) / 2) * CELL"
+            :y="((drawingRect[0]!.r + drawingRect[2]!.r) / 2) * CELL"
+            text-anchor="middle"
+            dominant-baseline="middle"
+            font-size="22"
+            font-weight="600"
+            fill="#1d4ed8"
+            class="pointer-events-none"
+          >
+            {{ sizeLabel(drawingRect) }}
+          </text>
+        </g>
+
+        <!-- Polygon being drawn corner by corner -->
+        <g v-if="editing && placing && tool === 'poly'" class="pointer-events-none">
+          <polygon
+            v-if="draft.length >= 2"
+            :points="toPoints(hover && !closing ? [...draft, hover] : draft)"
+            fill="#2563eb"
+            fill-opacity="0.1"
+            stroke="none"
+          />
+          <polyline
+            v-if="draft.length"
+            :points="toPoints(hover ? [...draft, hover] : draft)"
+            fill="none"
+            stroke="#2563eb"
+            :stroke-width="WALL"
+            stroke-linejoin="miter"
+            stroke-dasharray="14 8"
+          />
+          <circle
+            v-for="(p, i) in draft"
+            :key="i"
+            :cx="p.c * CELL"
+            :cy="p.r * CELL"
+            :r="i === 0 ? (closing ? 13 : 9) : 6"
+            :fill="i === 0 ? '#ffffff' : '#2563eb'"
             stroke="#2563eb"
             stroke-width="3"
-            :class="r.geo.kind === 'poly' ? 'cursor-grab' : i % 2 === 0 ? 'cursor-nwse-resize' : 'cursor-nesw-resize'"
-            @pointerdown="onCornerDown($event, r, i)"
           />
-        </template>
-      </g>
-
-      <!-- Rectangle being dragged out -->
-      <g v-if="drawingRect && placing">
-        <polygon
-          :points="toPoints(drawingRect)"
-          fill="#2563eb"
-          fill-opacity="0.12"
-          stroke="#2563eb"
-          :stroke-width="WALL"
-          stroke-dasharray="14 8"
-        />
-        <text
-          v-if="areaCells(drawingRect) > 0"
-          :x="((drawingRect[0]!.c + drawingRect[2]!.c) / 2) * CELL"
-          :y="((drawingRect[0]!.r + drawingRect[2]!.r) / 2) * CELL"
-          text-anchor="middle"
-          dominant-baseline="middle"
-          font-size="22"
-          font-weight="600"
-          fill="#1d4ed8"
-          class="pointer-events-none"
-        >
-          {{ sizeLabel(drawingRect) }}
-        </text>
-      </g>
-
-      <!-- Polygon being drawn corner by corner -->
-      <g v-if="editing && placing && tool === 'poly'" class="pointer-events-none">
-        <polygon
-          v-if="draft.length >= 2"
-          :points="toPoints(hover && !closing ? [...draft, hover] : draft)"
-          fill="#2563eb"
-          fill-opacity="0.1"
-          stroke="none"
-        />
-        <polyline
-          v-if="draft.length"
-          :points="toPoints(hover ? [...draft, hover] : draft)"
-          fill="none"
-          stroke="#2563eb"
-          :stroke-width="WALL"
-          stroke-linejoin="miter"
-          stroke-dasharray="14 8"
-        />
-        <circle
-          v-for="(p, i) in draft"
-          :key="i"
-          :cx="p.c * CELL"
-          :cy="p.r * CELL"
-          :r="i === 0 ? (closing ? 13 : 9) : 6"
-          :fill="i === 0 ? '#ffffff' : '#2563eb'"
-          stroke="#2563eb"
-          stroke-width="3"
-        />
-        <circle v-if="hover && !closing" :cx="hover.c * CELL" :cy="hover.r * CELL" r="5" fill="#2563eb" />
-        <text
-          v-if="hover && draftLast && !samePt(hover, draftLast)"
-          :x="((hover.c + draftLast.c) / 2) * CELL"
-          :y="((hover.r + draftLast.r) / 2) * CELL - 14"
-          text-anchor="middle"
-          font-size="20"
-          font-weight="600"
-          fill="#1d4ed8"
-          stroke="#ffffff"
-          stroke-width="4"
-          paint-order="stroke"
-        >
-          {{ meters(Math.hypot(hover.c - draftLast.c, hover.r - draftLast.r)) }}
-        </text>
-      </g>
-    </svg>
-    <slot />
+          <circle v-if="hover && !closing" :cx="hover.c * CELL" :cy="hover.r * CELL" r="5" fill="#2563eb" />
+          <text
+            v-if="hover && draftLast && !samePt(hover, draftLast)"
+            :x="((hover.c + draftLast.c) / 2) * CELL"
+            :y="((hover.r + draftLast.r) / 2) * CELL - 14"
+            text-anchor="middle"
+            font-size="20"
+            font-weight="600"
+            fill="#1d4ed8"
+            stroke="#ffffff"
+            stroke-width="4"
+            paint-order="stroke"
+          >
+            {{ meters(Math.hypot(hover.c - draftLast.c, hover.r - draftLast.r)) }}
+          </text>
+        </g>
+      </svg>
+      <slot />
+    </div>
   </div>
 </template>

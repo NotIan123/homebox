@@ -1077,6 +1077,7 @@
         "no_furniture": "这里还没有家具。点「编辑地图」→「新建家具」开始画。",
         "add_photo": "拍照添加",
         "photo_name_placeholder": "起个名字，例如：收纳箱",
-        "photo_failed": "照片上传失败"
+        "photo_failed": "照片上传失败",
+        "zoom_hint": "Ctrl/⌘ + 滚轮或双指捏合缩放 · 拖动可移动画面"
     }
 }

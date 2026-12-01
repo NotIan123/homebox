@@ -753,18 +753,7 @@ func (r *AttachmentRepo) CreateThumbnail(ctx context.Context, groupId, attachmen
 	}
 
 	log.Debug().Msg("detecting content type of original file")
-	contentType := http.DetectContentType(contentBytes[:min(512, len(contentBytes))])
-
-	if contentType == "application/octet-stream" {
-		switch {
-		case strings.HasSuffix(title, ".heic") || strings.HasSuffix(title, ".heif"):
-			contentType = "image/heic"
-		case strings.HasSuffix(title, ".avif"):
-			contentType = "image/avif"
-		case strings.HasSuffix(title, ".jxl"):
-			contentType = "image/jxl"
-		}
-	}
+	contentType := detectImageContentType(contentBytes, title)
 
 	// Pre-read orientation once for all image types that support it
 	// This avoids re-decoding the metadata for each image type
@@ -1111,4 +1100,45 @@ func (r *AttachmentRepo) processThumbnailFromImage(ctx context.Context, groupId 
 	}
 
 	return uploadResult, nil
+}
+
+// detectImageContentType works out an upload's content type for thumbnailing.
+// Go's sniffer does not know HEIC/HEIF, AVIF or JPEG XL, and browsers that
+// cannot read those formats (Chrome with an iPhone photo) upload them as
+// application/octet-stream, often with an upper-case name like IMG_1234.HEIC.
+// So look at the file's own header first, then fall back to the extension in
+// any letter case.
+func detectImageContentType(content []byte, title string) string {
+	contentType := http.DetectContentType(content[:min(512, len(content))])
+	if contentType != "application/octet-stream" {
+		return contentType
+	}
+
+	// ISO-BMFF files (HEIC, AVIF) start with a box whose type is "ftyp" at
+	// offset 4, followed by the major brand.
+	if len(content) >= 12 && string(content[4:8]) == "ftyp" {
+		switch string(content[8:12]) {
+		case "heic", "heix", "heim", "heis", "hevc", "hevx", "mif1", "msf1":
+			return "image/heic"
+		case "avif", "avis":
+			return "image/avif"
+		}
+	}
+	// JPEG XL: bare codestream or ISO-BMFF container.
+	if len(content) >= 2 && content[0] == 0xFF && content[1] == 0x0A {
+		return "image/jxl"
+	}
+	if len(content) >= 12 && bytes.Equal(content[:12], []byte{0, 0, 0, 0x0C, 'J', 'X', 'L', ' ', 0x0D, 0x0A, 0x87, 0x0A}) {
+		return "image/jxl"
+	}
+
+	switch strings.ToLower(filepath.Ext(title)) {
+	case ".heic", ".heif":
+		return "image/heic"
+	case ".avif":
+		return "image/avif"
+	case ".jxl":
+		return "image/jxl"
+	}
+	return contentType
 }
