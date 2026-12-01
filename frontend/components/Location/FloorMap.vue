@@ -185,8 +185,35 @@
   const FULL_H = computed(() => H.value + WALL * 2);
   const zoom = ref(1);
   const view = ref({ x: -WALL, y: -WALL });
-  const viewW = computed(() => FULL_W.value / zoom.value);
-  const viewH = computed(() => FULL_H.value / zoom.value);
+
+  // Space the canvas may use: the full width of this component, and up to 70% of the window height.
+  const stage = ref<HTMLElement | null>(null);
+  const availW = ref(800);
+  const maxH = ref(600);
+  function measure() {
+    if (stage.value) availW.value = Math.max(200, stage.value.clientWidth - 2);
+    maxH.value = Math.max(240, window.innerHeight * 0.7);
+  }
+  let resizeObserver: ResizeObserver | undefined;
+  onMounted(() => {
+    measure();
+    resizeObserver = new ResizeObserver(measure);
+    if (stage.value) resizeObserver.observe(stage.value);
+    window.addEventListener("resize", measure);
+  });
+  onBeforeUnmount(() => {
+    resizeObserver?.disconnect();
+    window.removeEventListener("resize", measure);
+  });
+
+  /** Screen pixels per canvas unit at 100%: the whole level fits the space. */
+  const fitScale = computed(() => Math.min(availW.value / FULL_W.value, maxH.value / FULL_H.value));
+  const scale = computed(() => fitScale.value * zoom.value);
+  // Zooming makes the canvas itself bigger until it fills the space; past that it shows part of the level.
+  const dispW = computed(() => Math.min(FULL_W.value * scale.value, availW.value));
+  const dispH = computed(() => Math.min(FULL_H.value * scale.value, maxH.value));
+  const viewW = computed(() => dispW.value / scale.value);
+  const viewH = computed(() => dispH.value / scale.value);
   const viewBox = computed(() => `${view.value.x} ${view.value.y} ${viewW.value} ${viewH.value}`);
 
   function clampView(x: number, y: number) {
@@ -209,10 +236,11 @@
   function zoomAt(next: number, ux: number, uy: number) {
     next = clamp(next, 1, MAX_ZOOM);
     if (next === zoom.value) return;
-    const fx = (ux - view.value.x) / viewW.value;
-    const fy = (uy - view.value.y) / viewH.value;
+    // Keep (ux, uy) the same distance from the canvas's top-left corner on screen.
+    const px = (ux - view.value.x) * scale.value;
+    const py = (uy - view.value.y) * scale.value;
     zoom.value = next;
-    view.value = clampView(ux - fx * viewW.value, uy - fy * viewH.value);
+    view.value = clampView(ux - px / scale.value, uy - py / scale.value);
   }
 
   function zoomBy(factor: number) {
@@ -224,6 +252,10 @@
     view.value = { x: -WALL, y: -WALL };
   }
   watch(() => [props.cols, props.rows], resetZoom);
+  // The visible part can change size (zoom, window resize); keep it inside the canvas.
+  watch([viewW, viewH], () => {
+    view.value = clampView(view.value.x, view.value.y);
+  });
 
   // Ctrl/⌘ + wheel (and trackpad pinch, which arrives as ctrl + wheel) zooms; a plain
   // wheel pans once zoomed in, and scrolls the page as usual at 100%.
@@ -559,7 +591,7 @@
 </script>
 
 <template>
-  <div class="flex w-full min-w-0 flex-col gap-2 self-start">
+  <div ref="stage" class="flex w-full min-w-0 flex-col gap-2 self-start">
     <!-- Toolbar above the canvas: the page's own tools on the left, zoom on the right -->
     <div class="flex min-h-12 flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border bg-card px-2 py-1.5 shadow-sm">
       <div class="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-2">
@@ -579,16 +611,16 @@
       </div>
     </div>
 
-    <!-- Never taller than ~65% of the screen: tall or square levels (a cabinet) shrink in width instead. -->
+    <!-- Sized from the zoom: fits the space at 100%, grows as you zoom in, up to the full width and 70% of the window height. -->
     <div
-      class="relative mx-auto w-full overflow-hidden rounded-lg border bg-white dark:bg-zinc-900"
-      :style="{ maxWidth: `calc(65vh * ${FULL_W / FULL_H})` }"
+      class="relative mx-auto overflow-hidden rounded-lg border bg-white dark:bg-zinc-900"
+      :style="{ width: `${dispW + 2}px` }"
     >
       <svg
         ref="svg"
         :viewBox="viewBox"
-        :style="{ aspectRatio: `${FULL_W} / ${FULL_H}` }"
-        class="block w-full touch-none select-none"
+        :style="{ width: `${dispW}px`, height: `${dispH}px` }"
+        class="block touch-none select-none"
         :class="
           editing && placing
             ? 'cursor-crosshair'
