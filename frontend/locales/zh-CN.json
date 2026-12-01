@@ -1078,6 +1078,7 @@
         "add_photo": "拍照添加",
         "photo_name_placeholder": "起个名字，例如：收纳箱",
         "photo_failed": "照片上传失败",
-        "zoom_hint": "Ctrl/⌘ + 滚轮或双指捏合缩放 · 拖动可移动画面"
+        "zoom_hint": "Ctrl/⌘ + 滚轮或双指捏合缩放 · 拖动可移动画面",
+        "on_this_map": "地图上的位置"
     }
 }

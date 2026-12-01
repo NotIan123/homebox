@@ -613,6 +613,34 @@
           </div>
         </BaseCard>
 
+        <!-- Rooms / furniture / photo boxes drawn on this map -->
+        <BaseCard v-if="atId && regions.length">
+          <template #title>{{ $t("map.on_this_map") }}</template>
+          <div class="flex flex-col gap-1 p-4 pt-0">
+            <button
+              v-for="r in regions"
+              :key="r.id"
+              type="button"
+              class="flex items-center gap-2 rounded px-2 py-1 text-left text-sm hover:bg-accent"
+              :class="{
+                'bg-accent font-semibold': editing && selectedId === r.id,
+                'bg-red-100 font-semibold dark:bg-red-950/40': highlightId === r.id,
+              }"
+              @click="editing ? (selectedId = r.id) : go({ at: r.id })"
+            >
+              <img
+                v-if="r.imageUrl"
+                :src="r.imageUrl"
+                alt=""
+                class="size-8 shrink-0 rounded object-cover"
+                @error="($event.target as HTMLImageElement).style.display = 'none'"
+              />
+              <span v-else class="size-8 shrink-0 rounded border" :style="{ background: roomColor(r.id, r.shape) }" />
+              <span class="truncate">{{ r.name }}</span>
+            </button>
+          </div>
+        </BaseCard>
+
         <!-- Items stored directly at this level -->
         <BaseCard v-if="atId">
           <template #title>{{ $t("map.items_here") }}</template>
