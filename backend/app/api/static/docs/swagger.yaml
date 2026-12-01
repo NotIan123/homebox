@@ -220,6 +220,10 @@ definitions:
       manufacturer:
         description: Manufacturer holds the value of the "manufacturer" field.
         type: string
+      map_shape:
+        allOf:
+        - $ref: '#/definitions/floormap.Shape'
+        description: MapShape holds the value of the "map_shape" field.
       model_number:
         description: ModelNumber holds the value of the "model_number" field.
         type: string
@@ -1103,6 +1107,32 @@ definitions:
     - StatusRunning
     - StatusCompleted
     - StatusFailed
+  floormap.Point:
+    properties:
+      x:
+        type: number
+      "y":
+        type: number
+    type: object
+  floormap.Shape:
+    properties:
+      color:
+        type: string
+      h:
+        type: number
+      points:
+        items:
+          $ref: '#/definitions/floormap.Point'
+        type: array
+        x-nullable: true
+        x-omitempty: true
+      w:
+        type: number
+      x:
+        type: number
+      "y":
+        type: number
+    type: object
   labelmaker.BarcodeFormat:
     enum:
     - qr
@@ -1382,6 +1412,13 @@ definitions:
       totalPrice:
         type: number
     type: object
+  repo.EntityMapShapeUpdate:
+    properties:
+      mapShape:
+        allOf:
+        - $ref: '#/definitions/floormap.Shape'
+        x-nullable: true
+    type: object
   repo.EntityOut:
     properties:
       archived:
@@ -1444,6 +1481,13 @@ definitions:
         x-omitempty: true
       manufacturer:
         type: string
+      mapShape:
+        allOf:
+        - $ref: '#/definitions/floormap.Shape'
+        description: MapShape is where this location sits on its parent's floor map;
+          nil when not placed.
+        x-nullable: true
+        x-omitempty: true
       modelNumber:
         type: string
       name:
@@ -1567,6 +1611,13 @@ definitions:
       itemCount:
         description: Container-specific (populated when querying locations)
         type: number
+      mapShape:
+        allOf:
+        - $ref: '#/definitions/floormap.Shape'
+        description: MapShape is where this location sits on its parent's floor map;
+          nil when not placed.
+        x-nullable: true
+        x-omitempty: true
       name:
         type: string
       parent:
@@ -3464,6 +3515,32 @@ paths:
       summary: Create Maintenance Entry
       tags:
       - Item Maintenance
+  /v1/entities/{id}/map-shape:
+    put:
+      parameters:
+      - description: Entity ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Map shape (null removes it from the map)
+        in: body
+        name: payload
+        required: true
+        schema:
+          $ref: '#/definitions/repo.EntityMapShapeUpdate'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/repo.EntityOut'
+      security:
+      - Bearer: []
+      summary: Set Entity Map Shape
+      tags:
+      - Entities
   /v1/entities/{id}/path:
     get:
       parameters:

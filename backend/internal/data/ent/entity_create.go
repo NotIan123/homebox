@@ -18,6 +18,7 @@ import (
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/group"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/maintenanceentry"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/tag"
+	"github.com/sysadminsmedia/homebox/backend/pkgs/floormap"
 )
 
 // EntityCreate is the builder for creating a Entity entity.
@@ -355,6 +356,12 @@ func (_c *EntityCreate) SetNillableSoldNotes(v *string) *EntityCreate {
 	return _c
 }
 
+// SetMapShape sets the "map_shape" field.
+func (_c *EntityCreate) SetMapShape(v *floormap.Shape) *EntityCreate {
+	_c.mutation.SetMapShape(v)
+	return _c
+}
+
 // SetID sets the "id" field.
 func (_c *EntityCreate) SetID(v uuid.UUID) *EntityCreate {
 	_c.mutation.SetID(v)
@@ -680,6 +687,11 @@ func (_c *EntityCreate) check() error {
 			return &ValidationError{Name: "sold_notes", err: fmt.Errorf(`ent: validator failed for field "Entity.sold_notes": %w`, err)}
 		}
 	}
+	if v, ok := _c.mutation.MapShape(); ok {
+		if err := v.Validate(); err != nil {
+			return &ValidationError{Name: "map_shape", err: fmt.Errorf(`ent: validator failed for field "Entity.map_shape": %w`, err)}
+		}
+	}
 	if len(_c.mutation.GroupIDs()) == 0 {
 		return &ValidationError{Name: "group", err: errors.New(`ent: missing required edge "Entity.group"`)}
 	}
@@ -816,6 +828,10 @@ func (_c *EntityCreate) createSpec() (*Entity, *sqlgraph.CreateSpec) {
 	if value, ok := _c.mutation.SoldNotes(); ok {
 		_spec.SetField(entity.FieldSoldNotes, field.TypeString, value)
 		_node.SoldNotes = value
+	}
+	if value, ok := _c.mutation.MapShape(); ok {
+		_spec.SetField(entity.FieldMapShape, field.TypeJSON, value)
+		_node.MapShape = value
 	}
 	if nodes := _c.mutation.GroupIDs(); len(nodes) > 0 {
 		edge := &sqlgraph.EdgeSpec{

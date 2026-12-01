@@ -7,6 +7,7 @@ import (
 	"entgo.io/ent/schema/field"
 	"entgo.io/ent/schema/index"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/schema/mixins"
+	"github.com/sysadminsmedia/homebox/backend/pkgs/floormap"
 )
 
 // Entity holds the schema definition for the Entity entity.
@@ -94,6 +95,9 @@ func (Entity) Fields() []ent.Field {
 			Default(0),
 		field.String("sold_notes").
 			MaxLen(1000).
+			Optional(),
+		// Rectangle this location occupies on its parent's floor map; nil = not placed.
+		field.JSON("map_shape", &floormap.Shape{}).
 			Optional(),
 	}
 }

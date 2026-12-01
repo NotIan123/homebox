@@ -21,6 +21,7 @@ import (
 	"github.com/sysadminsmedia/homebox/backend/internal/data/repo"
 	"github.com/sysadminsmedia/homebox/backend/internal/sys/validate"
 	"github.com/sysadminsmedia/homebox/backend/internal/web/adapters"
+	"github.com/sysadminsmedia/homebox/backend/pkgs/floormap"
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/codes"
@@ -591,4 +592,40 @@ func (ctrl *V1Controller) HandleEntitiesExport() errchain.HandlerFunc {
 		}
 		return nil
 	}
+}
+
+// HandleEntityMapShape godoc
+//
+//	@Summary	Set Entity Map Shape
+//	@Tags		Entities
+//	@Produce	json
+//	@Param		id		path		string						true	"Entity ID"
+//	@Param		payload	body		repo.EntityMapShapeUpdate	true	"Map shape (null removes it from the map)"
+//	@Success	200		{object}	repo.EntityOut
+//	@Router		/v1/entities/{id}/map-shape [PUT]
+//	@Security	Bearer
+func (ctrl *V1Controller) HandleEntityMapShape() errchain.HandlerFunc {
+	fn := func(r *http.Request, ID uuid.UUID, body repo.EntityMapShapeUpdate) (repo.EntityOut, error) {
+		spanCtx, span := startEntityCtrlSpan(r.Context(), "controller.V1.HandleEntityMapShape",
+			attribute.String("entity.id", ID.String()),
+		)
+		defer span.End()
+
+		auth := services.NewContext(spanCtx)
+		if err := ctrl.repo.Entities.SetMapShape(auth, auth.GID, ID, body.MapShape); err != nil {
+			recordCtrlSpanError(span, err)
+			if errors.Is(err, floormap.ErrInvalidShape) {
+				return repo.EntityOut{}, validate.NewRequestError(err, http.StatusBadRequest)
+			}
+			return repo.EntityOut{}, err
+		}
+
+		out, err := ctrl.repo.Entities.GetOneByGroup(auth, auth.GID, ID)
+		if err != nil {
+			recordCtrlSpanError(span, err)
+		}
+		return out, err
+	}
+
+	return adapters.ActionID("id", fn, http.StatusOK)
 }

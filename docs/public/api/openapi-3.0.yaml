@@ -679,6 +679,34 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/repo.MaintenanceEntry"
+  "/v1/entities/{id}/map-shape":
+    put:
+      security:
+        - Bearer: []
+      tags:
+        - Entities
+      summary: Set Entity Map Shape
+      parameters:
+        - description: Entity ID
+          name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/repo.EntityMapShapeUpdate"
+        description: Map shape (null removes it from the map)
+        required: true
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/repo.EntityOut"
   "/v1/entities/{id}/path":
     get:
       security:
@@ -2636,6 +2664,10 @@ components:
         manufacturer:
           description: Manufacturer holds the value of the "manufacturer" field.
           type: string
+        map_shape:
+          description: MapShape holds the value of the "map_shape" field.
+          allOf:
+            - $ref: "#/components/schemas/floormap.Shape"
         model_number:
           description: ModelNumber holds the value of the "model_number" field.
           type: string
@@ -3531,6 +3563,32 @@ components:
         - StatusRunning
         - StatusCompleted
         - StatusFailed
+    floormap.Point:
+      type: object
+      properties:
+        x:
+          type: number
+        y:
+          type: number
+    floormap.Shape:
+      type: object
+      properties:
+        color:
+          type: string
+        h:
+          type: number
+        points:
+          type: array
+          items:
+            $ref: "#/components/schemas/floormap.Point"
+          x-omitempty: true
+          nullable: true
+        w:
+          type: number
+        x:
+          type: number
+        y:
+          type: number
     labelmaker.BarcodeFormat:
       type: string
       enum:
@@ -3810,6 +3868,13 @@ components:
           type: integer
         totalPrice:
           type: number
+    repo.EntityMapShapeUpdate:
+      type: object
+      properties:
+        mapShape:
+          allOf:
+            - $ref: "#/components/schemas/floormap.Shape"
+          nullable: true
     repo.EntityOut:
       type: object
       properties:
@@ -3876,6 +3941,13 @@ components:
           nullable: true
         manufacturer:
           type: string
+        mapShape:
+          description: MapShape is where this location sits on its parent's floor map; nil
+            when not placed.
+          allOf:
+            - $ref: "#/components/schemas/floormap.Shape"
+          x-omitempty: true
+          nullable: true
         modelNumber:
           type: string
         name:
@@ -3999,6 +4071,13 @@ components:
         itemCount:
           description: Container-specific (populated when querying locations)
           type: number
+        mapShape:
+          description: MapShape is where this location sits on its parent's floor map; nil
+            when not placed.
+          allOf:
+            - $ref: "#/components/schemas/floormap.Shape"
+          x-omitempty: true
+          nullable: true
         name:
           type: string
         parent:

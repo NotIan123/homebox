@@ -224,6 +224,8 @@ export interface EntEntity {
   lifetime_warranty: boolean;
   /** Manufacturer holds the value of the "manufacturer" field. */
   manufacturer: string;
+  /** MapShape holds the value of the "map_shape" field. */
+  map_shape: FloormapShape;
   /** ModelNumber holds the value of the "model_number" field. */
   model_number: string;
   /** Name holds the value of the "name" field. */
@@ -767,6 +769,20 @@ export interface EntUserGroupEdges {
   user: EntUser;
 }
 
+export interface FloormapPoint {
+  x: number;
+  y: number;
+}
+
+export interface FloormapShape {
+  color: string;
+  h: number;
+  points?: FloormapPoint[] | null;
+  w: number;
+  x: number;
+  y: number;
+}
+
 export interface LabelmakerBarcodeFormatInfo {
   /** What kind of content this format supports */
   contentType: LabelmakerContentType;
@@ -937,6 +953,10 @@ export interface EntityListResult {
   totalPrice: number;
 }
 
+export interface EntityMapShapeUpdate {
+  mapShape?: FloormapShape | null;
+}
+
 export interface EntityOut {
   archived: boolean;
   /** @example "0" */
@@ -967,6 +987,8 @@ export interface EntityOut {
    */
   locationId?: string | null;
   manufacturer: string;
+  /** MapShape is where this location sits on its parent's floor map; nil when not placed. */
+  mapShape?: FloormapShape | null;
   modelNumber: string;
   name: string;
   /** Extras */
@@ -1020,6 +1042,8 @@ export interface EntitySummary {
   insured: boolean;
   /** Container-specific (populated when querying locations) */
   itemCount: number;
+  /** MapShape is where this location sits on its parent's floor map; nil when not placed. */
+  mapShape?: FloormapShape | null;
   name: string;
   /** Edges */
   parent?: EntitySummary | null;

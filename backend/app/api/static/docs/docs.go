@@ -1017,6 +1017,48 @@ const docTemplate = `{
                 }
             }
         },
+        "/v1/entities/{id}/map-shape": {
+            "put": {
+                "security": [
+                    {
+                        "Bearer": []
+                    }
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Entities"
+                ],
+                "summary": "Set Entity Map Shape",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Entity ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Map shape (null removes it from the map)",
+                        "name": "payload",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/repo.EntityMapShapeUpdate"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/repo.EntityOut"
+                        }
+                    }
+                }
+            }
+        },
         "/v1/entities/{id}/path": {
             "get": {
                 "security": [
@@ -4057,6 +4099,14 @@ const docTemplate = `{
                     "description": "Manufacturer holds the value of the \"manufacturer\" field.",
                     "type": "string"
                 },
+                "map_shape": {
+                    "description": "MapShape holds the value of the \"map_shape\" field.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/floormap.Shape"
+                        }
+                    ]
+                },
                 "model_number": {
                     "description": "ModelNumber holds the value of the \"model_number\" field.",
                     "type": "string"
@@ -5333,6 +5383,45 @@ const docTemplate = `{
                 "StatusFailed"
             ]
         },
+        "floormap.Point": {
+            "type": "object",
+            "properties": {
+                "x": {
+                    "type": "number"
+                },
+                "y": {
+                    "type": "number"
+                }
+            }
+        },
+        "floormap.Shape": {
+            "type": "object",
+            "properties": {
+                "color": {
+                    "type": "string"
+                },
+                "h": {
+                    "type": "number"
+                },
+                "points": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/floormap.Point"
+                    },
+                    "x-nullable": true,
+                    "x-omitempty": true
+                },
+                "w": {
+                    "type": "number"
+                },
+                "x": {
+                    "type": "number"
+                },
+                "y": {
+                    "type": "number"
+                }
+            }
+        },
         "labelmaker.BarcodeFormat": {
             "type": "string",
             "enum": [
@@ -5717,6 +5806,19 @@ const docTemplate = `{
                 }
             }
         },
+        "repo.EntityMapShapeUpdate": {
+            "type": "object",
+            "properties": {
+                "mapShape": {
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/floormap.Shape"
+                        }
+                    ],
+                    "x-nullable": true
+                }
+            }
+        },
         "repo.EntityOut": {
             "type": "object",
             "properties": {
@@ -5798,6 +5900,16 @@ const docTemplate = `{
                 },
                 "manufacturer": {
                     "type": "string"
+                },
+                "mapShape": {
+                    "description": "MapShape is where this location sits on its parent's floor map; nil when not placed.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/floormap.Shape"
+                        }
+                    ],
+                    "x-nullable": true,
+                    "x-omitempty": true
                 },
                 "modelNumber": {
                     "type": "string"
@@ -5976,6 +6088,16 @@ const docTemplate = `{
                 "itemCount": {
                     "description": "Container-specific (populated when querying locations)",
                     "type": "number"
+                },
+                "mapShape": {
+                    "description": "MapShape is where this location sits on its parent's floor map; nil when not placed.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/floormap.Shape"
+                        }
+                    ],
+                    "x-nullable": true,
+                    "x-omitempty": true
                 },
                 "name": {
                     "type": "string"

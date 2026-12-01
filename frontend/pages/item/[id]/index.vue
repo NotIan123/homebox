@@ -5,6 +5,7 @@
   import { filterZeroValues } from "~~/components/global/DetailsSection/types";
   import type { ItemAttachment } from "~~/lib/api/types/data-contracts";
   import MdiPackageVariant from "~icons/mdi/package-variant";
+  import MdiFloorPlan from "~icons/mdi/floor-plan";
   import MdiPlus from "~icons/mdi/plus";
   import MdiMinus from "~icons/mdi/minus";
   import MdiDelete from "~icons/mdi/delete";
@@ -689,6 +690,13 @@
                   </BreadcrumbItem>
                 </BreadcrumbList>
               </Breadcrumb>
+              <NuxtLink
+                v-if="fullpath && fullpath.length > 1"
+                :to="{ path: '/map', query: { find: item.id } }"
+                class="inline-flex items-center gap-1 text-xs text-primary hover:underline"
+              >
+                <MdiFloorPlan class="size-4" /> {{ $t("map.show_on_map") }}
+              </NuxtLink>
               <h1 class="text-wrap pb-1 text-2xl">
                 {{ item ? item.name : "" }}
               </h1>

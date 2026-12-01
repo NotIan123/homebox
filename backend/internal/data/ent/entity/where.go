@@ -1421,6 +1421,16 @@ func SoldNotesContainsFold(v string) predicate.Entity {
 	return predicate.Entity(sql.FieldContainsFold(FieldSoldNotes, v))
 }
 
+// MapShapeIsNil applies the IsNil predicate on the "map_shape" field.
+func MapShapeIsNil() predicate.Entity {
+	return predicate.Entity(sql.FieldIsNull(FieldMapShape))
+}
+
+// MapShapeNotNil applies the NotNil predicate on the "map_shape" field.
+func MapShapeNotNil() predicate.Entity {
+	return predicate.Entity(sql.FieldNotNull(FieldMapShape))
+}
+
 // HasGroup applies the HasEdge predicate on the "group" edge.
 func HasGroup() predicate.Entity {
 	return predicate.Entity(func(s *sql.Selector) {

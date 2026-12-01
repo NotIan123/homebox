@@ -24,6 +24,7 @@ import (
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/tag"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/search"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/types"
+	"github.com/sysadminsmedia/homebox/backend/pkgs/floormap"
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/codes"
@@ -188,6 +189,14 @@ type (
 
 		// Container-specific (populated when querying locations)
 		ItemCount float64 `json:"itemCount,omitempty"`
+
+		// MapShape is where this location sits on its parent's floor map; nil when not placed.
+		MapShape *floormap.Shape `json:"mapShape,omitempty" extensions:"x-nullable,x-omitempty"`
+	}
+
+	// EntityMapShapeUpdate places (or, with a null shape, removes) a location on its parent's floor map.
+	EntityMapShapeUpdate struct {
+		MapShape *floormap.Shape `json:"mapShape" extensions:"x-nullable"`
 	}
 
 	EntityOut struct {
@@ -295,6 +304,8 @@ func mapEntitySummary(e *ent.Entity) EntitySummary {
 
 		// Sale
 		SoldDate: types.DateFromDBTime(e.SoldDate),
+
+		MapShape: e.MapShape,
 	}
 }
 
@@ -458,6 +469,10 @@ func (r *EntityRepository) getOneTx(ctx context.Context, tx *ent.Tx, where ...pr
 		WithGroup().
 		WithChildren(func(eq *ent.EntityQuery) {
 			eq.WithEntityType()
+			// Only the cover photo, so the floor map can show it inside the child's box.
+			eq.WithAttachments(func(aq *ent.AttachmentQuery) {
+				aq.Where(attachment.Primary(true), attachment.TypeEQ(attachment.TypePhoto)).WithThumbnail()
+			})
 		}).
 		WithAttachments().
 		Only(ctx)
@@ -3302,4 +3317,85 @@ func ConvertEntitiesToTree(items []FlatTreeItem) []TreeItem {
 	return lo.Map(rootIds, func(id uuid.UUID, _ int) TreeItem {
 		return *itemMap[id]
 	})
+}
+
+// SetMapShape places a location on its parent's floor map, or removes it when shape is nil.
+func (r *EntityRepository) SetMapShape(ctx context.Context, gid, id uuid.UUID, shape *floormap.Shape) error {
+	ctx, span := entityTracer().Start(ctx, "repo.EntityRepository.SetMapShape",
+		trace.WithAttributes(
+			attribute.String("group.id", gid.String()),
+			attribute.String("entity.id", id.String()),
+			attribute.Bool("map_shape.set", shape != nil),
+		))
+	defer span.End()
+
+	if shape != nil {
+		shape.Normalize()
+		if err := shape.Validate(); err != nil {
+			recordSpanError(span, err)
+			return err
+		}
+	}
+
+	tx, err := r.db.Tx(ctx)
+	if err != nil {
+		recordSpanError(span, err)
+		return err
+	}
+	committed := false
+	defer func() {
+		if !committed {
+			if err := tx.Rollback(); err != nil {
+				log.Warn().Err(err).Msg("failed to rollback transaction during map shape update")
+			}
+		}
+	}()
+
+	current, err := tx.Entity.Query().
+		Where(entity.ID(id), entity.HasGroupWith(group.ID(gid))).
+		Select(entity.FieldMapShape).
+		Only(ctx)
+	if err != nil {
+		recordSpanError(span, err)
+		return err
+	}
+
+	q := tx.Entity.UpdateOneID(id)
+	if shape != nil {
+		q = q.SetMapShape(shape)
+	} else {
+		q = q.ClearMapShape()
+	}
+	if err := q.Exec(ctx); err != nil {
+		recordSpanError(span, err)
+		return err
+	}
+
+	// Furniture is stored relative to the room's bounding box. When the room is
+	// resized (not just moved), re-anchor it so it keeps its real size and place
+	// instead of stretching with the room.
+	if old := current.MapShape; old != nil && shape != nil && !floormap.SameSize(*old, *shape) {
+		children, err := tx.Entity.Query().
+			Where(entity.HasParentWith(entity.ID(id)), entity.MapShapeNotNil()).
+			All(ctx)
+		if err != nil {
+			recordSpanError(span, err)
+			return err
+		}
+		for _, c := range children {
+			next := floormap.Reframe(*c.MapShape, *old, *shape)
+			if err := tx.Entity.UpdateOneID(c.ID).SetMapShape(&next).Exec(ctx); err != nil {
+				recordSpanError(span, err)
+				return err
+			}
+		}
+		span.SetAttributes(attribute.Int("map_shape.children_reframed", len(children)))
+	}
+
+	if err := tx.Commit(); err != nil {
+		recordSpanError(span, err)
+		return err
+	}
+	committed = true
+	return nil
 }

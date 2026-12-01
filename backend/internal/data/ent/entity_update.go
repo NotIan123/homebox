@@ -20,6 +20,7 @@ import (
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/maintenanceentry"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/predicate"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/tag"
+	"github.com/sysadminsmedia/homebox/backend/pkgs/floormap"
 )
 
 // EntityUpdate is the builder for updating Entity entities.
@@ -455,6 +456,18 @@ func (_u *EntityUpdate) ClearSoldNotes() *EntityUpdate {
 	return _u
 }
 
+// SetMapShape sets the "map_shape" field.
+func (_u *EntityUpdate) SetMapShape(v *floormap.Shape) *EntityUpdate {
+	_u.mutation.SetMapShape(v)
+	return _u
+}
+
+// ClearMapShape clears the value of the "map_shape" field.
+func (_u *EntityUpdate) ClearMapShape() *EntityUpdate {
+	_u.mutation.ClearMapShape()
+	return _u
+}
+
 // SetGroupID sets the "group" edge to the Group entity by ID.
 func (_u *EntityUpdate) SetGroupID(id uuid.UUID) *EntityUpdate {
 	_u.mutation.SetGroupID(id)
@@ -843,6 +856,11 @@ func (_u *EntityUpdate) check() error {
 			return &ValidationError{Name: "sold_notes", err: fmt.Errorf(`ent: validator failed for field "Entity.sold_notes": %w`, err)}
 		}
 	}
+	if v, ok := _u.mutation.MapShape(); ok {
+		if err := v.Validate(); err != nil {
+			return &ValidationError{Name: "map_shape", err: fmt.Errorf(`ent: validator failed for field "Entity.map_shape": %w`, err)}
+		}
+	}
 	if _u.mutation.GroupCleared() && len(_u.mutation.GroupIDs()) > 0 {
 		return errors.New(`ent: clearing a required unique edge "Entity.group"`)
 	}
@@ -983,6 +1001,12 @@ func (_u *EntityUpdate) sqlSave(ctx context.Context) (_node int, err error) {
 	}
 	if _u.mutation.SoldNotesCleared() {
 		_spec.ClearField(entity.FieldSoldNotes, field.TypeString)
+	}
+	if value, ok := _u.mutation.MapShape(); ok {
+		_spec.SetField(entity.FieldMapShape, field.TypeJSON, value)
+	}
+	if _u.mutation.MapShapeCleared() {
+		_spec.ClearField(entity.FieldMapShape, field.TypeJSON)
 	}
 	if _u.mutation.GroupCleared() {
 		edge := &sqlgraph.EdgeSpec{
@@ -1810,6 +1834,18 @@ func (_u *EntityUpdateOne) ClearSoldNotes() *EntityUpdateOne {
 	return _u
 }
 
+// SetMapShape sets the "map_shape" field.
+func (_u *EntityUpdateOne) SetMapShape(v *floormap.Shape) *EntityUpdateOne {
+	_u.mutation.SetMapShape(v)
+	return _u
+}
+
+// ClearMapShape clears the value of the "map_shape" field.
+func (_u *EntityUpdateOne) ClearMapShape() *EntityUpdateOne {
+	_u.mutation.ClearMapShape()
+	return _u
+}
+
 // SetGroupID sets the "group" edge to the Group entity by ID.
 func (_u *EntityUpdateOne) SetGroupID(id uuid.UUID) *EntityUpdateOne {
 	_u.mutation.SetGroupID(id)
@@ -2211,6 +2247,11 @@ func (_u *EntityUpdateOne) check() error {
 			return &ValidationError{Name: "sold_notes", err: fmt.Errorf(`ent: validator failed for field "Entity.sold_notes": %w`, err)}
 		}
 	}
+	if v, ok := _u.mutation.MapShape(); ok {
+		if err := v.Validate(); err != nil {
+			return &ValidationError{Name: "map_shape", err: fmt.Errorf(`ent: validator failed for field "Entity.map_shape": %w`, err)}
+		}
+	}
 	if _u.mutation.GroupCleared() && len(_u.mutation.GroupIDs()) > 0 {
 		return errors.New(`ent: clearing a required unique edge "Entity.group"`)
 	}
@@ -2368,6 +2409,12 @@ func (_u *EntityUpdateOne) sqlSave(ctx context.Context) (_node *Entity, err erro
 	}
 	if _u.mutation.SoldNotesCleared() {
 		_spec.ClearField(entity.FieldSoldNotes, field.TypeString)
+	}
+	if value, ok := _u.mutation.MapShape(); ok {
+		_spec.SetField(entity.FieldMapShape, field.TypeJSON, value)
+	}
+	if _u.mutation.MapShapeCleared() {
+		_spec.ClearField(entity.FieldMapShape, field.TypeJSON)
 	}
 	if _u.mutation.GroupCleared() {
 		edge := &sqlgraph.EdgeSpec{

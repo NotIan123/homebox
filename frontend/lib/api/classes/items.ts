@@ -7,6 +7,7 @@ import type {
   EntityPath,
   EntitySummary,
   EntityUpdate,
+  FloormapShape,
   ItemAttachmentUpdate,
   MaintenanceEntry,
   MaintenanceEntryCreate,
@@ -228,5 +229,13 @@ export class ItemsApi extends BaseAPI {
 
   updateLocation(id: string, body: EntityUpdate) {
     return this.http.put<EntityUpdate, EntityOut>({ url: route(`/entities/${id}`), body });
+  }
+
+  /** Place a location on its parent's floor map, or remove it with null. */
+  setMapShape(id: string, mapShape: FloormapShape | null) {
+    return this.http.put<{ mapShape: FloormapShape | null }, EntityOut>({
+      url: route(`/entities/${id}/map-shape`),
+      body: { mapShape },
+    });
   }
 }

@@ -244,6 +244,7 @@
 
   import MdiHome from "~icons/mdi/home";
   import MdiFileTree from "~icons/mdi/file-tree";
+  import MdiFloorPlan from "~icons/mdi/floor-plan";
   import MdiTagMultiple from "~icons/mdi/tag-multiple";
   import MdiMagnify from "~icons/mdi/magnify";
   import MdiQrcodeScan from "~icons/mdi/qrcode-scan";
@@ -416,6 +417,13 @@
       active: computed(() => route.path === "/locations"),
       name: computed(() => t("menu.locations")),
       to: "/locations",
+    },
+    {
+      icon: MdiFloorPlan,
+      id: 100,
+      active: computed(() => route.path === "/map"),
+      name: computed(() => t("menu.map")),
+      to: "/map",
     },
     {
       icon: MdiTagMultiple,

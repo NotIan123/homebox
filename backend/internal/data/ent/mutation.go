@@ -32,6 +32,7 @@ import (
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/templatefield"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/user"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/usergroup"
+	"github.com/sysadminsmedia/homebox/backend/pkgs/floormap"
 	"github.com/sysadminsmedia/homebox/backend/pkgs/labelmaker"
 )
 
@@ -2645,6 +2646,7 @@ type EntityMutation struct {
 	sold_price                  *float64
 	addsold_price               *float64
 	sold_notes                  *string
+	map_shape                   **floormap.Shape
 	clearedFields               map[string]struct{}
 	group                       *uuid.UUID
 	clearedgroup                bool
@@ -3894,6 +3896,55 @@ func (m *EntityMutation) ResetSoldNotes() {
 	delete(m.clearedFields, entity.FieldSoldNotes)
 }
 
+// SetMapShape sets the "map_shape" field.
+func (m *EntityMutation) SetMapShape(f *floormap.Shape) {
+	m.map_shape = &f
+}
+
+// MapShape returns the value of the "map_shape" field in the mutation.
+func (m *EntityMutation) MapShape() (r *floormap.Shape, exists bool) {
+	v := m.map_shape
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldMapShape returns the old "map_shape" field's value of the Entity entity.
+// If the Entity object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *EntityMutation) OldMapShape(ctx context.Context) (v *floormap.Shape, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldMapShape is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldMapShape requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldMapShape: %w", err)
+	}
+	return oldValue.MapShape, nil
+}
+
+// ClearMapShape clears the value of the "map_shape" field.
+func (m *EntityMutation) ClearMapShape() {
+	m.map_shape = nil
+	m.clearedFields[entity.FieldMapShape] = struct{}{}
+}
+
+// MapShapeCleared returns if the "map_shape" field was cleared in this mutation.
+func (m *EntityMutation) MapShapeCleared() bool {
+	_, ok := m.clearedFields[entity.FieldMapShape]
+	return ok
+}
+
+// ResetMapShape resets all changes to the "map_shape" field.
+func (m *EntityMutation) ResetMapShape() {
+	m.map_shape = nil
+	delete(m.clearedFields, entity.FieldMapShape)
+}
+
 // SetGroupID sets the "group" edge to the Group entity by id.
 func (m *EntityMutation) SetGroupID(id uuid.UUID) {
 	m.group = &id
@@ -4408,7 +4459,7 @@ func (m *EntityMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *EntityMutation) Fields() []string {
-	fields := make([]string, 0, 24)
+	fields := make([]string, 0, 25)
 	if m.created_at != nil {
 		fields = append(fields, entity.FieldCreatedAt)
 	}
@@ -4481,6 +4532,9 @@ func (m *EntityMutation) Fields() []string {
 	if m.sold_notes != nil {
 		fields = append(fields, entity.FieldSoldNotes)
 	}
+	if m.map_shape != nil {
+		fields = append(fields, entity.FieldMapShape)
+	}
 	return fields
 }
 
@@ -4537,6 +4591,8 @@ func (m *EntityMutation) Field(name string) (ent.Value, bool) {
 		return m.SoldPrice()
 	case entity.FieldSoldNotes:
 		return m.SoldNotes()
+	case entity.FieldMapShape:
+		return m.MapShape()
 	}
 	return nil, false
 }
@@ -4594,6 +4650,8 @@ func (m *EntityMutation) OldField(ctx context.Context, name string) (ent.Value, 
 		return m.OldSoldPrice(ctx)
 	case entity.FieldSoldNotes:
 		return m.OldSoldNotes(ctx)
+	case entity.FieldMapShape:
+		return m.OldMapShape(ctx)
 	}
 	return nil, fmt.Errorf("unknown Entity field %s", name)
 }
@@ -4771,6 +4829,13 @@ func (m *EntityMutation) SetField(name string, value ent.Value) error {
 		}
 		m.SetSoldNotes(v)
 		return nil
+	case entity.FieldMapShape:
+		v, ok := value.(*floormap.Shape)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetMapShape(v)
+		return nil
 	}
 	return fmt.Errorf("unknown Entity field %s", name)
 }
@@ -4891,6 +4956,9 @@ func (m *EntityMutation) ClearedFields() []string {
 	if m.FieldCleared(entity.FieldSoldNotes) {
 		fields = append(fields, entity.FieldSoldNotes)
 	}
+	if m.FieldCleared(entity.FieldMapShape) {
+		fields = append(fields, entity.FieldMapShape)
+	}
 	return fields
 }
 
@@ -4943,6 +5011,9 @@ func (m *EntityMutation) ClearField(name string) error {
 		return nil
 	case entity.FieldSoldNotes:
 		m.ClearSoldNotes()
+		return nil
+	case entity.FieldMapShape:
+		m.ClearMapShape()
 		return nil
 	}
 	return fmt.Errorf("unknown Entity nullable field %s", name)
@@ -5023,6 +5094,9 @@ func (m *EntityMutation) ResetField(name string) error {
 		return nil
 	case entity.FieldSoldNotes:
 		m.ResetSoldNotes()
+		return nil
+	case entity.FieldMapShape:
+		m.ResetMapShape()
 		return nil
 	}
 	return fmt.Errorf("unknown Entity field %s", name)

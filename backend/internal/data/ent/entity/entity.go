@@ -63,6 +63,8 @@ const (
 	FieldSoldPrice = "sold_price"
 	// FieldSoldNotes holds the string denoting the sold_notes field in the database.
 	FieldSoldNotes = "sold_notes"
+	// FieldMapShape holds the string denoting the map_shape field in the database.
+	FieldMapShape = "map_shape"
 	// EdgeGroup holds the string denoting the group edge name in mutations.
 	EdgeGroup = "group"
 	// EdgeParent holds the string denoting the parent edge name in mutations.
@@ -170,6 +172,7 @@ var Columns = []string{
 	FieldSoldTo,
 	FieldSoldPrice,
 	FieldSoldNotes,
+	FieldMapShape,
 }
 
 // ForeignKeys holds the SQL foreign-keys that are owned by the "entities"
