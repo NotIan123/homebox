@@ -1075,8 +1075,8 @@
         "add_furniture": "新建家具",
         "new_furniture_placeholder": "例如：沙发、电视柜",
         "no_furniture": "这里还没有家具。点「编辑地图」→「新建家具」开始画。",
-        "add_photo": "拍照添加",
-        "photo_name_placeholder": "起个名字，例如：收纳箱",
+        "add_photo": "拍照添加物品",
+        "photo_name_placeholder": "这是什么？例如：护照",
         "photo_failed": "照片上传失败",
         "zoom_hint": "Ctrl/⌘ + 滚轮或双指捏合缩放 · 拖动可移动画面",
         "on_this_map": "地图上的位置"

@@ -64,10 +64,12 @@
     return [...data].sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
   });
 
-  const { data: locationTypeId } = useAsyncData("map-location-type", async () => {
+  const { data: entityTypes } = useAsyncData("map-entity-types", async () => {
     const { data } = await api.entityTypes.getAll();
-    return data?.find(t => t.isLocation)?.id ?? null;
+    return data ?? [];
   });
+  const locationTypeId = computed(() => entityTypes.value?.find(t => t.isLocation)?.id ?? null);
+  const itemTypeId = computed(() => entityTypes.value?.find(t => !t.isLocation)?.id ?? null);
 
   // ---- Current level ------------------------------------------------------
   const { data: level, refresh: refreshLevel } = useAsyncData(
@@ -94,7 +96,7 @@
     { watch: [atId] }
   );
 
-  const { data: items } = useAsyncData(
+  const { data: items, refresh: refreshItems } = useAsyncData(
     () => "map-items-" + (atId.value ?? "root"),
     async () => {
       if (!atId.value) return [] as EntitySummary[];
@@ -135,17 +137,27 @@
   const insideRoom = computed(() => (path.value?.length ?? 0) >= 2);
 
   // Local copy of shapes so edits show at once, before the save returns.
+  // Everything that can sit on this level's map: places (rooms, furniture) and items
+  // (photo boxes). Items open their item page; places open their own map.
+  const mapChildren = computed(() => [...(level.value?.children ?? []), ...(items.value ?? [])]);
+  const itemIds = computed(() => new Set((items.value ?? []).map(i => i.id)));
+
   const shapes = ref<Record<string, FloormapShape | null>>({});
   watch(
-    level,
-    lv => {
-      shapes.value = Object.fromEntries((lv?.children ?? []).map(c => [c.id, c.mapShape ?? null]));
+    mapChildren,
+    all => {
+      shapes.value = Object.fromEntries(all.map(c => [c.id, c.mapShape ?? null]));
     },
     { immediate: true }
   );
 
+  function openRegion(id: string) {
+    if (itemIds.value.has(id)) navigateTo(`/item/${id}`);
+    else go({ at: id });
+  }
+
   const regions = computed<MapRegion[]>(() =>
-    (level.value?.children ?? [])
+    mapChildren.value
       .filter(c => shapes.value[c.id])
       .map(c => {
         const photoId = c.thumbnailId ?? c.imageId;
@@ -164,7 +176,7 @@
   const editing = ref(false);
   const placing = ref<{ id: string; name: string } | null>(null);
   const selectedId = ref<string | null>(null);
-  const selected = computed(() => level.value?.children.find(c => c.id === selectedId.value) ?? null);
+  const selected = computed(() => mapChildren.value.find(c => c.id === selectedId.value) ?? null);
   const selectedShape = computed(() => (selectedId.value ? (shapes.value[selectedId.value] ?? null) : null));
   const tool = ref<DrawTool>("rect");
 
@@ -218,7 +230,10 @@
     editing.value = !editing.value;
     placing.value = null;
     selectedId.value = null;
-    if (!editing.value) refreshLevel();
+    if (!editing.value) {
+      refreshLevel();
+      refreshItems();
+    }
   }
 
   // ---- Find an item -------------------------------------------------------
@@ -312,10 +327,45 @@
     nextTick(() => document.querySelector<HTMLInputElement>("[data-map-new-name]")?.focus());
   }
 
+  /** "Add from photo": a new item in this place, with the photo as its picture and a box on the map. */
+  async function createPhotoItem(name: string) {
+    if (!itemTypeId.value || !atId.value) {
+      toast.error(t("map.save_failed"));
+      return;
+    }
+    const { data, error } = await api.items.create({
+      name,
+      description: "",
+      quantity: 1,
+      parentId: atId.value,
+      entityTypeId: itemTypeId.value,
+      tagIds: [],
+    });
+    if (error || !data) {
+      toast.error(t("map.save_failed"));
+      return;
+    }
+    creating.value = null;
+    const file = pendingPhoto.value;
+    clearPhoto();
+    if (file) {
+      const up = await api.items.attachments.add(data.id, file, file.name, AttachmentTypes.Photo, true);
+      if (up.error) toast.error(t("map.photo_failed"));
+    }
+    // Put it straight on the map; it can be moved and resized from there.
+    await save(data.id, defaultBox());
+    await refreshItems();
+    // Thumbnails (and HEIC conversion) are made in the background; look again shortly.
+    setTimeout(() => refreshItems(), 3000);
+    placing.value = null;
+    selectedId.value = data.id;
+  }
+
   async function submitCreate() {
     const name = newName.value.trim();
     const kind = creating.value;
     if (!name || !kind) return;
+    if (kind === "photo") return createPhotoItem(name);
     if (!locationTypeId.value) {
       toast.error(t("map.save_failed"));
       return;
@@ -338,20 +388,6 @@
       await refreshFloors();
       editing.value = true;
       go({ at: data.id });
-    } else if (kind === "photo") {
-      const file = pendingPhoto.value;
-      clearPhoto();
-      if (file) {
-        const up = await api.items.attachments.add(data.id, file, file.name, AttachmentTypes.Photo, true);
-        if (up.error) toast.error(t("map.photo_failed"));
-      }
-      // Put it straight on the map; it can be moved and resized from there.
-      await save(data.id, defaultBox());
-      await refreshLevel();
-      // Thumbnails (and HEIC conversion) are made in the background; look again shortly.
-      setTimeout(() => refreshLevel(), 3000);
-      placing.value = null;
-      selectedId.value = data.id;
     } else {
       await refreshLevel();
       placing.value = { id: data.id, name: data.name };
@@ -467,7 +503,7 @@
           :backdrop="backdrop"
           :highlight-id="highlightId"
           :selected-id="selectedId"
-          @open="id => go({ at: id })"
+          @open="openRegion"
           @select="id => (selectedId = id)"
           @change="onChange"
         >
@@ -595,7 +631,7 @@
                 <Button v-else-if="selectedShape" size="sm" variant="outline" @click="toRectangle(selected.id)">
                   <MdiSquareOutline class="mr-1" /> {{ $t("map.to_rectangle") }}
                 </Button>
-                <Button size="sm" variant="outline" @click="go({ at: selected.id })">
+                <Button size="sm" variant="outline" @click="openRegion(selected.id)">
                   <MdiOpenInNew class="mr-1" /> {{ $t("map.open") }}
                 </Button>
                 <Button
@@ -626,7 +662,7 @@
                 'bg-accent font-semibold': editing && selectedId === r.id,
                 'bg-red-100 font-semibold dark:bg-red-950/40': highlightId === r.id,
               }"
-              @click="editing ? (selectedId = r.id) : go({ at: r.id })"
+              @click="editing ? (selectedId = r.id) : openRegion(r.id)"
             >
               <img
                 v-if="r.imageUrl"
